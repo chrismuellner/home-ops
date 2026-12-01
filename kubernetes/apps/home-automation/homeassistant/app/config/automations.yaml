@@ -59,3 +59,23 @@
     - action: homeassistant.reload_config_entry
       target:
         entity_id: sensor.washing_machine_machine_state
+
+# The todo state is the number of open items, so it changes on every check-off or add; restart
+# mode pushes the clear back on each change. The delay leaves time to undo a wrong tap, and the
+# Shopping List Catalog integration has already logged the purchase when the item was checked.
+- id: shopping_list_clear_checked
+  alias: "Shopping list: clear checked items"
+  description: Remove checked-off shopping list items 10 minutes after the list last changed
+  mode: restart
+  triggers:
+    - trigger: state
+      entity_id: todo.shopping_list
+      not_to:
+        - unavailable
+        - unknown
+  actions:
+    - delay:
+        minutes: 10
+    - action: todo.remove_completed_items
+      target:
+        entity_id: todo.shopping_list
