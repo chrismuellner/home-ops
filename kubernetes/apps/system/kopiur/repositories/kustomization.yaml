@@ -5,3 +5,6 @@ kind: Kustomization
 resources:
   - ./kopiur-nas-secret.sops.yaml
   - ./clusterrepository-nas.yaml
+  - ./kopiur-hetzner-secret.sops.yaml
+  - ./repositoryreplication-hetzner.yaml
+  - ./prometheusrule.yaml

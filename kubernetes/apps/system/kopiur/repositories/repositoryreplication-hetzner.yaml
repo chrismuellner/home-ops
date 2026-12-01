@@ -1,0 +1,40 @@
+---
+# yaml-language-server: $schema=https://kubernetes-schemas.pages.dev/kopiur.home-operations.com/repositoryreplication_v1alpha1.json
+# Off-site mirror of the NAS repository on a dedicated Hetzner Storage Box
+# sub-account. sync-to copies blobs verbatim, so the mirror opens with the NAS
+# repository's password. Replaces the UniFi Drive backup of the backups share.
+apiVersion: kopiur.home-operations.com/v1alpha1
+kind: RepositoryReplication
+metadata:
+  name: nas-hetzner
+  namespace: system
+spec:
+  sourceRef:
+    kind: ClusterRepository
+    name: nas
+  destination:
+    sftp:
+      host: u352985-sub2.your-storagebox.de
+      port: 23
+      # A subdirectory: deleteExtra must never see .ssh/authorized_keys in /home
+      path: /home/nas
+      username: u352985-sub2
+      auth:
+        secretRef:
+          name: kopiur-hetzner-secret
+          namespace: system
+  # 08:30 stays clear of the 06:00 app snapshots and the hourly quick
+  # maintenance (:00 plus up to 10m jitter); jitter comes from scheduleDefaults
+  schedule:
+    cron: 30 8 * * *
+  sync:
+    # Exact mirror: blobs removed by NAS maintenance are removed here too
+    deleteExtra: true
+    parallel: 4
+    # 60 Mbit/s of the 100 Mbit/s uplink, as for immich-photos
+    maxUploadSpeedBytesPerSecond: 7500000
+  # The NFS export is owned by uid 1000
+  mover:
+    securityContext:
+      runAsUser: 1000
+      runAsGroup: 1000

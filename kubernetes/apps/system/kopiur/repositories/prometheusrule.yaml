@@ -1,0 +1,27 @@
+---
+# yaml-language-server: $schema=https://kubernetes-schemas.pages.dev/monitoring.coreos.com/prometheusrule_v1.json
+# The kopiur chart's rules cover snapshots, restores and repositories but not
+# replications
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: kopiur-replication
+  namespace: system
+spec:
+  groups:
+    - name: kopiur-replication.rules
+      rules:
+        - alert: KopiurReplicationFailed
+          expr: max by (namespace, name) (kopiur_resource_phase{kind="RepositoryReplication", phase="Failed"}) == 1
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: Repository replication {{ $labels.namespace }}/{{ $labels.name }} failed.
+        - alert: KopiurReplicationAbsent
+          expr: absent(kopiur_resource_phase{kind="RepositoryReplication", name="nas-hetzner"})
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: kopiur reports no status for repository replication system/nas-hetzner.
