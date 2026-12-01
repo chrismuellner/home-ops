@@ -17,21 +17,48 @@ spec:
     cleanPrometheusOperatorObjectNames: true
     alertmanager:
       config:
+        # defines signal.number (linked sender account) and signal.group
+        # ("group.xxx" id), kept in a sops secret
+        templates:
+          - /etc/alertmanager/secrets/alertmanager-signal/*.tmpl
         receivers:
           - name: "null"
           - name: signal
             webhook_configs:
-              # handled by the alertmanager plugin in signal-cli; the url holds
-              # the sender number and group id and lives in a sops secret
-              # TODO: switch to a templated `payload` against /v2/send once on
-              # Alertmanager >= v0.35 (alertmanager#5098) and drop the plugin
-              - url_file: /etc/alertmanager/secrets/alertmanager-signal/url
+              # signal-cli's /v2/send, called directly. Rendered payload values
+              # are YAML-parsed, so strings must render as JSON (quoted or via
+              # toJson) to stay strings; needs Alertmanager >= v0.35 (#5098)
+              - url: &signal-url http://signal-cli.observability.svc.cluster.local:8080/v2/send
                 send_resolved: true
+                payload: &signal-payload
+                  number: '"{{ template "signal.number" . }}"'
+                  recipients: '["{{ template "signal.group" . }}"]'
+                  notify_self: true
+                  # info alerts are one-shot notices (upgrades, backups), not problems
+                  message: >-
+                    {{- $info := eq .CommonLabels.severity "info" -}}
+                    {{- $lines := list (printf "🔥 FIRING (%d): %s" (len .Alerts.Firing) .CommonLabels.alertname) -}}
+                    {{- if $info -}}
+                      {{- $lines = list (printf "ℹ️ %s" .CommonLabels.alertname) -}}
+                    {{- else if eq .Status "resolved" -}}
+                      {{- $lines = list (printf "✅ RESOLVED: %s" .CommonLabels.alertname) -}}
+                    {{- end -}}
+                    {{- range .Alerts -}}
+                      {{- $severity := "" -}}
+                      {{- if and .Labels.severity (not $info) }}{{ $severity = printf "%s: " .Labels.severity }}{{ end -}}
+                      {{- $scope := "" -}}
+                      {{- with .Labels.namespace }}{{ $scope = printf " [%s]" . }}{{ end -}}
+                      {{- $text := or .Annotations.summary .Annotations.description .Annotations.message .Labels.alertname -}}
+                      {{- $lines = append $lines (printf "• %s%s%s" $severity $text $scope) -}}
+                    {{- end -}}
+                    {{- if not $info }}{{ $lines = append $lines .ExternalURL }}{{ end -}}
+                    {{- join "\n" $lines | toJson -}}
           # informational one-shot messages, no "resolved" follow-up
           - name: signal-info
             webhook_configs:
-              - url_file: /etc/alertmanager/secrets/alertmanager-signal/url
+              - url: *signal-url
                 send_resolved: false
+                payload: *signal-payload
         route:
           receiver: signal
           group_by:
