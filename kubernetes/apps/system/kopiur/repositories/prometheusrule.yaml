@@ -1,7 +1,7 @@
 ---
 # yaml-language-server: $schema=https://kubernetes-schemas.pages.dev/monitoring.coreos.com/prometheusrule_v1.json
-# The kopiur chart's rules cover snapshots, restores and repositories but not
-# replications
+# Failed replication Jobs already trigger KubeJobFailed; this catches runs that
+# never happen. The metric comes from kube-state-metrics (flux-metrics.yaml)
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -11,17 +11,10 @@ spec:
   groups:
     - name: kopiur-replication.rules
       rules:
-        - alert: KopiurReplicationFailed
-          expr: max by (namespace, name) (kopiur_resource_phase{kind="RepositoryReplication", phase="Failed"}) == 1
-          for: 15m
-          labels:
-            severity: warning
-          annotations:
-            summary: Repository replication {{ $labels.namespace }}/{{ $labels.name }} failed.
-        - alert: KopiurReplicationAbsent
-          expr: absent(kopiur_resource_phase{kind="RepositoryReplication", name="nas-hetzner"})
+        - alert: KopiurReplicationStale
+          expr: time() - max by (exported_namespace, name) (kopiur_repositoryreplication_last_replicated_timestamp_seconds) > 93600
           for: 1h
           labels:
             severity: warning
           annotations:
-            summary: kopiur reports no status for repository replication system/nas-hetzner.
+            summary: Repository replication {{ $labels.exported_namespace }}/{{ $labels.name }} has not succeeded in over 26 hours.

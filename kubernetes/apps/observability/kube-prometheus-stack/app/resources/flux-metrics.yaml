@@ -26,6 +26,7 @@ kube-state-metrics:
         resources:
           - snapshotschedules
           - maintenances
+          - repositoryreplications
         verbs:
           - list
           - watch
@@ -447,3 +448,26 @@ kube-state-metrics:
                       - status
                       - full
                       - consecutiveFailures
+          - groupVersionKind:
+              group: kopiur.home-operations.com
+              version: v1alpha1
+              kind: RepositoryReplication
+            metricNamePrefix: kopiur_repositoryreplication
+            labelsFromPath:
+              exported_namespace:
+                - metadata
+                - namespace
+              name:
+                - metadata
+                - name
+            metrics:
+              # kopiur only counts replication runs, without the replication's
+              # name or the time of the last success
+              - name: last_replicated_timestamp_seconds
+                help: Time of the last successful run of a kopiur RepositoryReplication.
+                each:
+                  type: Gauge
+                  gauge:
+                    path:
+                      - status
+                      - lastReplicated
