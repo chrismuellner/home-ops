@@ -353,6 +353,16 @@ spec:
                   time() - max by (namespace, policy) (kopiur_policy_last_backup_success_timestamp_seconds{policy="immich-photos"}) < 3600
                 labels:
                   severity: info
+              # The mirror of the NAS repository; kopiur exports no replication size,
+              # so only the completion is reported (metric from flux-metrics.yaml)
+              - alert: OffsiteBackupCompleted
+                annotations:
+                  summary: >-
+                    NAS backup mirror to Hetzner finished ({{ $labels.exported_namespace }}/{{ $labels.name }}).
+                expr: |-
+                  time() - max by (exported_namespace, name) (kopiur_repositoryreplication_last_replicated_timestamp_seconds) < 3600
+                labels:
+                  severity: info
               # Grouped: fires once the last NAS policy has finished, so one failed
               # app suppresses the message for that day
               - alert: LocalBackupsCompleted

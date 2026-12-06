@@ -1,9 +1,10 @@
 ---
 # yaml-language-server: $schema=https://kubernetes-schemas.pages.dev/kopiur.home-operations.com/clusterrepository_v1alpha1.json
 # Adopts the existing Kopia repository on the NAS that the VolSync fork wrote
-# (shared by every app using the kopiur component). Snapshots were recorded as
-# <app>@<namespace>:/data, which identityDefaults + the component's
-# sourcePathOverride reproduce, so history continues in place.
+# (shared by every app using the kopiur component). VolSync recorded snapshots
+# as <app>@<namespace>:/data; kopiur writes <app>@<namespace>:/pvc/<claim>. The
+# old ones were adopted as Snapshot CRs, stay restorable via
+# Restore.spec.source.identity and age out under each policy's retention.
 # Movers read kopiur-nas-secret from their own namespace; consumers opt into
 # credential projection so kopiur copies it there for each run.
 apiVersion: kopiur.home-operations.com/v1alpha1
