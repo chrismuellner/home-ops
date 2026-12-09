@@ -12,7 +12,7 @@ helmfile = "1.8.7"
 helm = "4.3.3"
 # Renovate keeps these in sync with kubernetes/apps/system-upgrade/tuppr/upgrades/*.yaml
 talosctl = "1.14.7"
-kubectl = "1.37.3"
+kubectl = "1.37.4"
 # secrets
 sops = "3.13.3"
 
