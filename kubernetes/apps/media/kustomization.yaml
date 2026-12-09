@@ -9,6 +9,7 @@ resources:
   - sonarr/ks.yaml
   - radarr/ks.yaml
   - jellyfin/ks.yaml
+  - jellyfin-exporter/ks.yaml
   - sabnzbd/ks.yaml
   - qbittorrent/ks.yaml
   - seerr/ks.yaml

@@ -23,6 +23,8 @@ spec:
             app.kubernetes.io/name: homepage
         - matchLabels:
             app.kubernetes.io/name: seerr
+        - matchLabels:
+            app.kubernetes.io/name: jellyfin-exporter
       toPorts:
         - ports:
             - port: "8096"

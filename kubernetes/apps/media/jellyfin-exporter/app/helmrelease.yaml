@@ -1,0 +1,80 @@
+---
+# yaml-language-server: $schema=https://raw.githubusercontent.com/bjw-s-labs/helm-charts/main/charts/other/app-template/schemas/helmrelease-helm-v2.schema.json
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: &release jellyfin-exporter
+spec:
+  releaseName: *release
+  chartRef:
+    kind: OCIRepository
+    name: jellyfin-exporter
+  interval: 30m
+  values:
+    controllers:
+      main:
+        containers:
+          app:
+            image:
+              repository: docker.io/rebelcore/jellyfin-exporter
+              tag: v1.6.1@sha256:ac97e8ddacce783a1696a5d307b781503360c233ea5e1fd25d6e79e958367e44
+            args:
+              - --jellyfin.address=http://jellyfin.media.svc.cluster.local:8096
+              - --jellyfin.token-file=/secrets/token
+              # Defaults (media, playing, system, users) plus these. activity
+              # needs the Playback Reporting plugin installed in Jellyfin
+              - --collector.activity
+              - --collector.transcoding
+            probes:
+              liveness:
+                enabled: true
+              readiness:
+                enabled: true
+            resources:
+              requests:
+                cpu: 10m
+                memory: 32Mi
+              limits:
+                memory: 128Mi
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities: {drop: ["ALL"]}
+
+    defaultPodOptions:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+
+    service:
+      app:
+        ports:
+          http:
+            port: 9594
+
+    serviceMonitor:
+      app:
+        endpoints:
+          - port: http
+            scheme: http
+            path: /metrics
+            interval: 1m
+            scrapeTimeout: 30s
+
+    persistence:
+      # The exporter re-reads the file on every scrape, so a rotated key needs no restart
+      token:
+        type: secret
+        name: jellyfin-exporter
+        defaultMode: 0440
+        items:
+          - key: JELLYFIN_TOKEN
+            path: token
+        globalMounts:
+          - path: /secrets
+            readOnly: true
