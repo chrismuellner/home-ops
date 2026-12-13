@@ -34,7 +34,11 @@ spec:
                   number: '"{{ template "signal.number" . }}"'
                   recipients: '["{{ template "signal.group" . }}"]'
                   notify_self: true
-                  # info alerts (the weekly report) are notices, not problems
+                  # info alerts (the weekly report) are notices, not problems.
+                  # description first: chart, kopiur and tuppr rules keep the
+                  # specifics there and a generic summary ("Pod is crash
+                  # looping."); ours only set summary. The [namespace] suffix is
+                  # skipped when the text already names "<namespace>/".
                   message: >-
                     {{- $info := eq .CommonLabels.severity "info" -}}
                     {{- $lines := list (printf "🔥 FIRING (%d): %s" (len .Alerts.Firing) .CommonLabels.alertname) -}}
@@ -46,9 +50,9 @@ spec:
                     {{- range .Alerts -}}
                       {{- $severity := "" -}}
                       {{- if and .Labels.severity (not $info) }}{{ $severity = printf "%s: " .Labels.severity }}{{ end -}}
+                      {{- $text := or .Annotations.description .Annotations.summary .Annotations.message .Labels.alertname -}}
                       {{- $scope := "" -}}
-                      {{- with .Labels.namespace }}{{ $scope = printf " [%s]" . }}{{ end -}}
-                      {{- $text := or .Annotations.summary .Annotations.description .Annotations.message .Labels.alertname -}}
+                      {{- with .Labels.namespace }}{{ if not (match (printf "\\b%s/" .) $text) }}{{ $scope = printf " [%s]" . }}{{ end }}{{ end -}}
                       {{- $lines = append $lines (printf "• %s%s%s" $severity $text $scope) -}}
                     {{- end -}}
                     {{- if not $info }}{{ $lines = append $lines .ExternalURL }}{{ end -}}
@@ -223,7 +227,7 @@ spec:
             rules:
               - alert: DockerhubRateLimitRisk
                 annotations:
-                  summary: There are {{ $value }} containers pulling from Dockerhub. This may lead to rate limiting.
+                  summary: "{{ $value }} containers are pulling from Docker Hub, which may hit its rate limit."
                 expr: count(time() - container_last_seen{image=~"(docker.io).*",container!=""} < 30) > 100
                 labels:
                   severity: critical
@@ -361,7 +365,7 @@ spec:
             rules:
               - alert: ZfsUnexpectedPoolState
                 annotations:
-                  summary: ZFS pool {{$labels.zpool}} on {{$labels.instance}} is in a unexpected state {{$labels.state}}
+                  summary: "ZFS pool {{ $labels.zpool }} is in an unexpected state: {{ $labels.state }}."
                 expr: node_zfs_zpool_state{state!="online"} > 0
                 labels:
                   severity: critical

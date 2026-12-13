@@ -19,8 +19,8 @@ spec:
           annotations:
             summary: >-
               {{ $labels.direction }} flow {{ $labels.source_namespace }}/{{ $labels.source_workload }} ({{ $labels.source }}) ->
-              {{ $labels.destination_namespace }}/{{ $labels.destination_workload }} ({{ $labels.destination }}) would be dropped by policy.
-            description: Inspect with `kubectl -n kube-system exec ds/cilium -c cilium-agent -- hubble observe --verdict AUDIT`.
+              {{ $labels.destination_namespace }}/{{ $labels.destination_workload }} ({{ $labels.destination }}) would be dropped by policy,
+              see flow.verdict:AUDIT in VictoriaLogs.
         # Once enforcing, egress drops from an exposed pod are the strongest sign of compromise
         - alert: CiliumPolicyDenied
           expr: |-

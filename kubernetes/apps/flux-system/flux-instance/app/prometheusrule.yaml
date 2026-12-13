@@ -21,7 +21,7 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "Flux instance {{ $labels.name }} is not ready: {{ $labels.reason }}"
+            summary: "Flux instance {{ $labels.name }} is not ready: {{ $labels.reason }}."
         # Ready is Unknown while a long reconcile (e.g. a CRD upgrade) is in progress,
         # so only False counts as failed and Unknown needs to persist for an hour
         - alert: FluxResourceFailed
@@ -32,7 +32,7 @@ spec:
           annotations:
             summary: >-
               {{ $labels.kind }} {{ $labels.exported_namespace }}/{{ $labels.name }}
-              is not ready: {{ $labels.reason }}
+              is not ready: {{ $labels.reason }}.
         - alert: FluxResourceStuck
           expr: flux_resource_info{ready="Unknown", suspended="False"}
           for: 1h
@@ -41,4 +41,4 @@ spec:
           annotations:
             summary: >-
               {{ $labels.kind }} {{ $labels.exported_namespace }}/{{ $labels.name }}
-              has been reconciling for over an hour: {{ $labels.reason }}
+              has been reconciling for over an hour: {{ $labels.reason }}.
