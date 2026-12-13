@@ -323,18 +323,20 @@ spec:
           - name: report
             rules:
               # The only info message: one Signal summary per week, Sunday
-              # 11:00-12:00 UTC, after the photo (~06:00), local (~07:15) and
-              # mirror (~09:40) runs, with enough margin that jitter can't move
-              # a run across the 7-day window. Failures still alert on their
+              # 14:00-15:00 UTC, after the photo (~06:00), local (~07:15) and
+              # mirror (starts 08:30, bandwidth-bound) runs, with enough margin
+              # that a slow run can't move across the 7-day window. Totals use
+              # the same 7d window, and no local policies at all counts as a
+              # problem. Failures still alert on their
               # own (kopiur, tuppr and KopiurReplicationStale rules). Every
               # policy and the mirror run daily, so 7 runs are expected; run
               # counts come from changes of the last-success timestamps.
               - alert: WeeklyReport
                 annotations:
                   summary: |-
-                    {{- $problems := query `(count(changes(max by (namespace, policy) (kopiur_policy_last_backup_success_timestamp_seconds)[7d:5m]) < 7) or vector(0)) + (count(changes(max by (exported_namespace, name) (kopiur_repositoryreplication_last_replicated_timestamp_seconds)[7d:5m]) < 7) or vector(0)) + (count(absent(kopiur_policy_last_backup_success_timestamp_seconds{policy="immich-photos"})) or vector(0)) + (count(absent(kopiur_repositoryreplication_last_replicated_timestamp_seconds)) or vector(0)) + (count(count by (alertname) (count_over_time(ALERTS{alertstate="firing", severity=~"warning|critical"}[7d]))) or vector(0))` | first | value -}}
+                    {{- $problems := query `(count(changes(max by (namespace, policy) (kopiur_policy_last_backup_success_timestamp_seconds)[7d:5m]) < 7) or vector(0)) + (count(changes(max by (exported_namespace, name) (kopiur_repositoryreplication_last_replicated_timestamp_seconds)[7d:5m]) < 7) or vector(0)) + ((count(max by (namespace, policy) (last_over_time(kopiur_policy_last_backup_success_timestamp_seconds{policy!="immich-photos"}[7d]))) or vector(0)) == bool 0) + (count(absent(kopiur_policy_last_backup_success_timestamp_seconds{policy="immich-photos"})) or vector(0)) + (count(absent(kopiur_repositoryreplication_last_replicated_timestamp_seconds)) or vector(0)) + (count(count by (alertname) (count_over_time(ALERTS{alertstate="firing", severity=~"warning|critical"}[7d]))) or vector(0))` | first | value -}}
                     {{- if eq $problems 0.0 }}✅ All backups ran, no alerts fired.{{ else }}⚠️ Backups incomplete or alerts fired.{{ end }}
-                    Local backups: {{ query `count(changes(max by (namespace, policy) (kopiur_policy_last_backup_success_timestamp_seconds{policy!="immich-photos"})[7d:5m]) >= 7) or vector(0)` | first | value }}/{{ query `count(max by (namespace, policy) (kopiur_policy_last_backup_success_timestamp_seconds{policy!="immich-photos"})) or vector(0)` | first | value }} apps ran 7/7 days
+                    Local backups: {{ query `count(changes(max by (namespace, policy) (kopiur_policy_last_backup_success_timestamp_seconds{policy!="immich-photos"})[7d:5m]) >= 7) or vector(0)` | first | value }}/{{ query `count(max by (namespace, policy) (last_over_time(kopiur_policy_last_backup_success_timestamp_seconds{policy!="immich-photos"}[7d]))) or vector(0)` | first | value }} apps ran 7/7 days
                     {{- range query `changes(max by (namespace, policy) (kopiur_policy_last_backup_success_timestamp_seconds{policy!="immich-photos"})[7d:5m]) < 7` }}
                       - {{ .Labels.namespace }}/{{ .Labels.policy }}: {{ .Value }}/7
                     {{- end }}
@@ -346,7 +348,7 @@ spec:
                     Upgraded to Talos {{ (first .).Labels.talos_version }}, Kubernetes {{ (first .).Labels.kubernetes_version }}.
                     {{- end }}
                     {{- end }}
-                expr: vector(1) and on () (day_of_week() == 0) and on () (hour() == 11)
+                expr: vector(1) and on () (day_of_week() == 0) and on () (hour() == 14)
                 labels:
                   severity: info
       oom-rules:
