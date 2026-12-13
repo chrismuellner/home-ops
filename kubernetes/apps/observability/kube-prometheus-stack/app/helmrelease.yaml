@@ -34,7 +34,7 @@ spec:
                   number: '"{{ template "signal.number" . }}"'
                   recipients: '["{{ template "signal.group" . }}"]'
                   notify_self: true
-                  # info alerts are one-shot notices (upgrades, backups), not problems
+                  # info alerts (the weekly report) are notices, not problems
                   message: >-
                     {{- $info := eq .CommonLabels.severity "info" -}}
                     {{- $lines := list (printf "🔥 FIRING (%d): %s" (len .Alerts.Firing) .CommonLabels.alertname) -}}
@@ -53,7 +53,7 @@ spec:
                     {{- end -}}
                     {{- if not $info }}{{ $lines = append $lines .ExternalURL }}{{ end -}}
                     {{- join "\n" $lines | toJson -}}
-          # informational one-shot messages, no "resolved" follow-up
+          # the weekly report, no "resolved" follow-up
           - name: signal-info
             webhook_configs:
               - url: *signal-url
@@ -74,7 +74,7 @@ spec:
             # keep in sync with the InfoInhibitor exemption below
             - receiver: signal-info
               matchers:
-                - alertname =~ "ClusterUpgraded|LocalBackupsCompleted|OffsiteBackupCompleted"
+                - alertname = "WeeklyReport"
         # chart defaults, except that the signal-info alerts are exempt from
         # InfoInhibitor: it fires for every info alert in a namespace without a
         # warning, so it would mute them before they are ever sent
@@ -97,7 +97,7 @@ spec:
               - alertname = "InfoInhibitor"
             target_matchers:
               - severity = "info"
-              - alertname !~ "ClusterUpgraded|LocalBackupsCompleted|OffsiteBackupCompleted"
+              - alertname != "WeeklyReport"
             equal:
               - namespace
           - target_matchers:
@@ -314,63 +314,35 @@ spec:
                 for: 15m
                 labels:
                   severity: warning
-      upgrade-rules:
+      report-rules:
         groups:
-          - name: upgrades
+          - name: report
             rules:
-              # one Signal message per finished tuppr upgrade; failures are covered
-              # by the PrometheusRule shipped with the tuppr chart. Uses the
-              # completion timestamp since the counters reset when the reboot
-              # restarts tuppr. The on () join assumes a single node.
-              - alert: ClusterUpgraded
+              # The only info message: one Signal summary per week, Sunday
+              # 11:00-12:00 UTC, after the photo (~06:00), local (~07:15) and
+              # mirror (~09:40) runs, with enough margin that jitter can't move
+              # a run across the 7-day window. Failures still alert on their
+              # own (kopiur, tuppr and KopiurReplicationStale rules). Every
+              # policy and the mirror run daily, so 7 runs are expected; run
+              # counts come from changes of the last-success timestamps.
+              - alert: WeeklyReport
                 annotations:
-                  summary: >-
-                    {{ $labels.upgrade_type | title }} upgrade finished: node runs Talos {{ $labels.talos_version }}, Kubernetes {{ $labels.kubernetes_version }}.
-                expr: |-
-                  max by (namespace, upgrade_type, name) (
-                    time() - tuppr_upgrade_last_completion_timestamp_seconds{result="success"} < 3600
-                  )
-                    * on () group_left (talos_version, kubernetes_version)
-                  max by (talos_version, kubernetes_version) (tuppr_node_info)
-                labels:
-                  severity: info
-      backup-rules:
-        groups:
-          - name: backups
-            rules:
-              # one Signal message per day for each repository; failures are covered
-              # by the PrometheusRule shipped with the kopiur chart. Sizes are
-              # kopia's logical size of each source's latest snapshot (before
-              # dedup/compression). The delta looks back 12h, between two daily
-              # runs, as completion times drift with jitter and backup duration.
-              # max by (namespace, policy) drops the pod label, which changes
-              # whenever the controller restarts.
-              - alert: OffsiteBackupCompleted
-                annotations:
-                  summary: >-
-                    Photo backup to Hetzner finished: {{ with query `max(kopiur_policy_last_backup_size_bytes{policy="immich-photos"})` }}{{ . | first | value | humanize1024 }}B{{ end }} of data ({{ range query `max(kopiur_policy_last_backup_size_bytes{policy="immich-photos"}) - max(kopiur_policy_last_backup_size_bytes{policy="immich-photos"} offset 12h)` }}{{ if ge .Value 0.0 }}+{{ end }}{{ .Value | humanize1024 }}B{{ end }} since the previous backup).
-                expr: |-
-                  time() - max by (namespace, policy) (kopiur_policy_last_backup_success_timestamp_seconds{policy="immich-photos"}) < 3600
-                labels:
-                  severity: info
-              # The mirror of the NAS repository; kopiur exports no replication size,
-              # so only the completion is reported (metric from flux-metrics.yaml)
-              - alert: OffsiteBackupCompleted
-                annotations:
-                  summary: >-
-                    NAS backup mirror to Hetzner finished ({{ $labels.exported_namespace }}/{{ $labels.name }}).
-                expr: |-
-                  time() - max by (exported_namespace, name) (kopiur_repositoryreplication_last_replicated_timestamp_seconds) < 3600
-                labels:
-                  severity: info
-              # Grouped: fires once the last NAS policy has finished, so one failed
-              # app suppresses the message for that day
-              - alert: LocalBackupsCompleted
-                annotations:
-                  summary: >-
-                    Local backups to the NAS finished: {{ with query `count(max by (namespace, policy) (kopiur_policy_last_backup_size_bytes{policy!="immich-photos"}))` }}{{ . | first | value }}{{ end }} apps, {{ with query `sum(max by (namespace, policy) (kopiur_policy_last_backup_size_bytes{policy!="immich-photos"}))` }}{{ . | first | value | humanize1024 }}B{{ end }} of data ({{ range query `sum(max by (namespace, policy) (kopiur_policy_last_backup_size_bytes{policy!="immich-photos"})) - sum(max by (namespace, policy) (kopiur_policy_last_backup_size_bytes{policy!="immich-photos"} offset 12h))` }}{{ if ge .Value 0.0 }}+{{ end }}{{ .Value | humanize1024 }}B{{ end }} since the previous backup).
-                expr: |-
-                  time() - min(max by (namespace, policy) (kopiur_policy_last_backup_success_timestamp_seconds{policy!="immich-photos"})) < 3600
+                  summary: |-
+                    {{- $problems := query `(count(changes(max by (namespace, policy) (kopiur_policy_last_backup_success_timestamp_seconds)[7d:5m]) < 7) or vector(0)) + (count(changes(max by (exported_namespace, name) (kopiur_repositoryreplication_last_replicated_timestamp_seconds)[7d:5m]) < 7) or vector(0)) + (count(absent(kopiur_policy_last_backup_success_timestamp_seconds{policy="immich-photos"})) or vector(0)) + (count(absent(kopiur_repositoryreplication_last_replicated_timestamp_seconds)) or vector(0)) + (count(count by (alertname) (count_over_time(ALERTS{alertstate="firing", severity=~"warning|critical"}[7d]))) or vector(0))` | first | value -}}
+                    {{- if eq $problems 0.0 }}✅ All backups ran, no alerts fired.{{ else }}⚠️ Backups incomplete or alerts fired.{{ end }}
+                    Local backups: {{ query `count(changes(max by (namespace, policy) (kopiur_policy_last_backup_success_timestamp_seconds{policy!="immich-photos"})[7d:5m]) >= 7) or vector(0)` | first | value }}/{{ query `count(max by (namespace, policy) (kopiur_policy_last_backup_success_timestamp_seconds{policy!="immich-photos"})) or vector(0)` | first | value }} apps ran 7/7 days
+                    {{- range query `changes(max by (namespace, policy) (kopiur_policy_last_backup_success_timestamp_seconds{policy!="immich-photos"})[7d:5m]) < 7` }}
+                      - {{ .Labels.namespace }}/{{ .Labels.policy }}: {{ .Value }}/7
+                    {{- end }}
+                    Photos to Hetzner: {{ query `changes(max(kopiur_policy_last_backup_success_timestamp_seconds{policy="immich-photos"})[7d:5m]) or vector(0)` | first | value }}/7
+                    NAS mirror to Hetzner: {{ query `changes(max(kopiur_repositoryreplication_last_replicated_timestamp_seconds)[7d:5m]) or vector(0)` | first | value }}/7
+                    Alerts this week: {{ range $i, $a := query `sort_desc(count by (alertname) (count_over_time(ALERTS{alertstate="firing", severity=~"warning|critical"}[7d])))` }}{{ if $i }}, {{ end }}{{ $a.Labels.alertname }}{{ else }}none{{ end }}
+                    {{- if gt (query `count(count by (talos_version, kubernetes_version) (count_over_time(tuppr_node_info[7d]))) or vector(0)` | first | value) 1.0 }}
+                    {{- with query `max by (talos_version, kubernetes_version) (tuppr_node_info)` }}
+                    Upgraded to Talos {{ (first .).Labels.talos_version }}, Kubernetes {{ (first .).Labels.kubernetes_version }}.
+                    {{- end }}
+                    {{- end }}
+                expr: vector(1) and on () (day_of_week() == 0) and on () (hour() == 11)
                 labels:
                   severity: info
       oom-rules:
