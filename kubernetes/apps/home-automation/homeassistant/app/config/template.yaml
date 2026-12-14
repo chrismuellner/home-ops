@@ -95,11 +95,11 @@
       attributes:
         entries: "{{ output.entries }}"
         closest_end_time: "{{ output.closest_end_time }}"
-# Washer program tracking. Cycle start/end comes from the Zigbee plug, because SmartThings
-# silently drops events (home-assistant/core#176244); SmartThings only adds temperature and
-# drying. All logic lives in the action's variables so every entity reads the pre-update state.
+# Washer program tracking. Cycle start/end comes from the Zigbee plug, the ground truth; the
+# washer itself (LocalThings, local CoAP, since 2026-12-13) only adds temperature and drying.
+# All logic lives in the action's variables so every entity reads the pre-update state.
 # Measured profiles: sensitive 30 ~1h26/0.3 kWh, wash 30 ~3h20/0.6 kWh, drying adds ~0.8 kWh.
-# Heat energy in the first 40 min tells dry programs apart when SmartThings gives no temperature:
+# Heat energy in the first 40 min tells dry programs apart when the washer gives no temperature:
 # wash 30 + dry ~0.25 kWh (2026-10-31), eco 40-60 + dry 0.07 kWh (2026-11-07), 60 + dry not seen
 # yet (assumed >= 0.5). Eco 40-60 and 60 are used interchangeably, so both count as wash_60_dry.
 - trigger:
@@ -120,11 +120,11 @@
       to: running
       for: "00:40:00"
     - trigger: state
-      id: smartthings
+      id: washer
       entity_id:
-        - select.washing_machine_water_temperature
-        - sensor.washing_machine_job_state
-        - sensor.washing_machine_machine_state
+        - select.bathroom_samsung_washer_da_wm_tp2_20_common_wash_temperature
+        - sensor.bathroom_samsung_washer_da_wm_tp2_20_common_progress
+        - sensor.bathroom_samsung_washer_da_wm_tp2_20_common_machine_state
       not_to:
         - unavailable
         - unknown
@@ -136,9 +136,11 @@
         cycle: sensor.washer_cycle
         was_running: "{{ is_state(cycle, 'running') }}"
         energy_now: "{{ states('sensor.plug_washer_energy') | float(none) }}"
-        st_running: "{{ is_state('sensor.washing_machine_machine_state', ['run', 'pause']) }}"
-        temp_now: "{{ states('select.washing_machine_water_temperature') }}"
-        temp_valid: "{{ st_running and temp_now not in ['none', 'unknown', 'unavailable'] }}"
+        # The temperature select shows the dial's default (40) while idle, so it only counts
+        # while the washer reports a cycle
+        washer_running: "{{ is_state('sensor.bathroom_samsung_washer_da_wm_tp2_20_common_machine_state', ['active', 'pause']) }}"
+        temp_now: "{{ states('select.bathroom_samsung_washer_da_wm_tp2_20_common_wash_temperature') }}"
+        temp_valid: "{{ washer_running and temp_now not in ['none', 'unknown', 'unavailable'] }}"
         starting: "{{ trigger.id == 'power_on' and not was_running }}"
         ending: "{{ trigger.id == 'power_off' and was_running }}"
         started: >-
@@ -155,7 +157,7 @@
           {% else %}{{ state_attr(cycle, 'temperature') }}{% endif %}
         dried: >-
           {% if starting %}{{ false }}
-          {% elif was_running and is_state('sensor.washing_machine_job_state', 'drying') %}{{ true }}
+          {% elif was_running and is_state('sensor.bathroom_samsung_washer_da_wm_tp2_20_common_progress', ['drying', 'aidrying']) %}{{ true }}
           {% else %}{{ state_attr(cycle, 'dried') | default(false, true) }}{% endif %}
         duration_min: >-
           {{ ((now() - as_datetime(started)).total_seconds() / 60) | round(0) if ending and started else none }}

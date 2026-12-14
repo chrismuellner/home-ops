@@ -1,64 +1,36 @@
 ---
-# SmartThings silently stops delivering some events (home-assistant/core#176244); a config-entry
-# reload re-fetches the full device status. The washer plug is the ground truth. Rate-limited to
-# one reload per hour: repeated reloads can exhaust the SmartThings subscription limit (#178381).
-- id: smartthings_washer_watchdog
-  alias: SmartThings washer watchdog
-  description: Reload SmartThings when its washer state disagrees with the plug's power draw
+# Plug-based cycle end (sensor.washer_cycle, debounced 1 min below 3 W) rather than the
+# washer's own state: LocalThings flaps finish/spin for a few seconds at the end of a cycle,
+# and the cycle sensor has already worked out program, duration and energy when it goes idle.
+- id: washer_laundry_done
+  alias: "Washer: laundry done"
+  description: Notify when a washer cycle ends, with program, duration and energy
   mode: single
   triggers:
     - trigger: state
       entity_id: sensor.washer_cycle
-      to: running
-      for: "00:05:00"
-    - trigger: state
-      entity_id: sensor.washer_cycle
+      from: running
       to: idle
-      for: "00:10:00"
-    - trigger: time_pattern
-      minutes: /15
   conditions:
-    - condition: or
+    # Runs under 20 min (rinse, drum clean, test spins) are recorded as "ignored"
+    - condition: not
       conditions:
-        # Plug shows a running cycle, SmartThings has said "stop" for 5 min
-        - condition: and
-          conditions:
-            - condition: state
-              entity_id: sensor.washer_cycle
-              state: running
-              for: "00:05:00"
-            - condition: state
-              entity_id: sensor.washing_machine_machine_state
-              state: stop
-              for: "00:05:00"
-        # Plug is idle, SmartThings still reports a run (stuck "drying" on 2026-10-22)
-        - condition: and
-          conditions:
-            - condition: state
-              entity_id: sensor.washer_cycle
-              state: idle
-              for: "00:10:00"
-            - condition: state
-              entity_id: sensor.washing_machine_machine_state
-              state:
-                - run
-                - pause
-              for: "00:10:00"
-    - condition: template
-      value_template: >-
-        {{ this.attributes.last_triggered is none
-           or now() - this.attributes.last_triggered > timedelta(hours=1) }}
+        - condition: state
+          entity_id: sensor.washer_cycle
+          attribute: last_program
+          state: ignored
   actions:
-    - action: logbook.log
+    - action: notify.mobile_app_christophs_iphone
       data:
-        name: SmartThings watchdog
+        title: Laundry done
         message: >-
-          reloading: plug cycle {{ states('sensor.washer_cycle') }}, SmartThings machine
-          {{ states('sensor.washing_machine_machine_state') }}
-        entity_id: sensor.washing_machine_machine_state
-    - action: homeassistant.reload_config_entry
-      target:
-        entity_id: sensor.washing_machine_machine_state
+          {% set names = {'sensitive_30': 'Sensitive 30', 'wash_30': 'Wash 30',
+             'wash_30_dry': 'Wash 30 + dry', 'wash_60_dry': '60 / eco + dry',
+             'other_dry': 'Other + dry'} %}
+          {% set p = state_attr('sensor.washer_cycle', 'last_program') %}
+          {% set m = state_attr('sensor.washer_cycle', 'last_duration_min') | int(0) %}
+          {{ names.get(p, p) }} finished after {{ m // 60 }}h {{ '%02d' | format(m % 60) }}m,
+          {{ state_attr('sensor.washer_cycle', 'last_energy_kwh') }} kWh
 
 # The todo state is the number of open items, so it changes on every check-off or add; restart
 # mode pushes the clear back on each change. The delay leaves time to undo a wrong tap, and the
