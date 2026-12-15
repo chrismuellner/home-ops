@@ -7,7 +7,7 @@ metadata:
 spec:
   domain: idm.muellner.dev
   origin: https://idm.muellner.dev
-  image: kanidm/server:1.12.3
+  image: kanidm/server:1.12.4
   logLevel: info
   replicaGroups:
     - name: default
