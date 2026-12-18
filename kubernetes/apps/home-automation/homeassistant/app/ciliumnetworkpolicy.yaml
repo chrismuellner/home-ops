@@ -26,6 +26,15 @@ spec:
     # Kubelet probes
     - fromEntities:
         - host
+    # ICMP destination unreachable for HA's own egress (e.g. port unreachable from the
+    # LocalThings washer, host unreachable from upstream routers); also carries PMTU
+    # "fragmentation needed". Cilium doesn't treat these as replies, so they hit audit.
+    - fromEntities:
+        - world
+      icmps:
+        - fields:
+            - type: 3
+              family: IPv4
   egress:
     - toEndpoints:
         - matchLabels:
