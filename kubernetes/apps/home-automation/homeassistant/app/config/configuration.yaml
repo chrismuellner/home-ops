@@ -18,6 +18,15 @@ template: !include template.yaml
 
 python_script:
 
+# On while the laundry-done alert waits for someone to come home or blinks the speaker light;
+# switching it off from the dashboard ends the alert. initial: a restart kills the alert run, so
+# the toggle must not come back on without one.
+input_boolean:
+  laundry_alert:
+    name: Laundry alert
+    icon: mdi:washing-machine-alert
+    initial: false
+
 homeassistant:
   name: Home
   internal_url: https://home.muellner.dev

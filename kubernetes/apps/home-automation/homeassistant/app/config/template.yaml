@@ -240,3 +240,11 @@
       attributes:
         duration_min: "{{ duration_min if program == 'wash_60_dry' else this.attributes.get('duration_min') }}"
         energy_kwh: "{{ energy_kwh if program == 'wash_60_dry' else this.attributes.get('energy_kwh') }}"
+# Presence for automations: on while either person is home. Persons only, so household devices
+# on the network (PCs, APs, displays) never count as someone being home.
+- binary_sensor:
+    - name: Anyone home
+      unique_id: anyone_home
+      default_entity_id: binary_sensor.anyone_home
+      device_class: presence
+      state: "{{ is_state('person.christoph', 'home') or is_state('person.florentina', 'home') }}"

@@ -32,6 +32,88 @@
           {{ names.get(p, p) }} finished after {{ m // 60 }}h {{ '%02d' | format(m % 60) }}m,
           {{ state_attr('sensor.washer_cycle', 'last_energy_kwh') }} kWh
 
+# Washer's own state rather than the plug: "finish" arrives ~3 min before sensor.washer_cycle
+# goes idle. The 30 s hold rides out the finish/spin/finish flap seen on 2026-12-14, and not_from
+# keeps a restart (unavailable -> finish) from re-firing. LocalThings has no door signal yet, so
+# the blinking runs at most 30 min. input_boolean.laundry_alert is on for the whole alert;
+# switching it off on the dashboard ends the wait or the blinking within one 2 s blink.
+# Single mode: a wash takes over an hour, so a second finish can only land while this run waits
+# for someone to come home, and ignoring it changes nothing.
+- id: washer_laundry_done_blink
+  alias: "Washer: blink speaker light when laundry is done"
+  description: >-
+    Blink the speaker light blue for 30 min when a wash finishes, once someone is home, then
+    put the light back the way it was. Switching off the Laundry alert toggle stops it.
+  mode: single
+  max_exceeded: silent
+  triggers:
+    - trigger: state
+      entity_id: sensor.bathroom_samsung_washer_da_wm_tp2_20_common_progress
+      to: finish
+      not_from:
+        - unavailable
+        - unknown
+      for: "00:00:30"
+  actions:
+    - action: input_boolean.turn_on
+      target:
+        entity_id: input_boolean.laundry_alert
+    # Passes at once if someone is home; gives up on laundry nobody came home to within 12 h
+    - wait_template: >-
+        {{ is_state('binary_sensor.anyone_home', 'on')
+           or is_state('input_boolean.laundry_alert', 'off') }}
+      timeout: "12:00:00"
+    - if:
+        - condition: or
+          conditions:
+            - condition: state
+              entity_id: input_boolean.laundry_alert
+              state: "off"
+            - "{{ not wait.completed }}"
+      then:
+        - action: input_boolean.turn_off
+          target:
+            entity_id: input_boolean.laundry_alert
+        - stop: Alert dismissed or nobody came home
+    - action: scene.create
+      data:
+        scene_id: speaker_before_laundry_blink
+        snapshot_entities:
+          - light.light_speaker
+    # 900 blinks of 2 s = 30 min
+    - repeat:
+        while:
+          - condition: state
+            entity_id: input_boolean.laundry_alert
+            state: "on"
+          - "{{ repeat.index <= 900 }}"
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: light.light_speaker
+            data:
+              rgb_color:
+                - 0
+                - 0
+                - 255
+              brightness: 255
+              transition: 0
+          - delay:
+              seconds: 1
+          - action: light.turn_off
+            target:
+              entity_id: light.light_speaker
+            data:
+              transition: 0
+          - delay:
+              seconds: 1
+    - action: scene.turn_on
+      target:
+        entity_id: scene.speaker_before_laundry_blink
+    - action: input_boolean.turn_off
+      target:
+        entity_id: input_boolean.laundry_alert
+
 # The todo state is the number of open items, so it changes on every check-off or add; restart
 # mode pushes the clear back on each change. The delay leaves time to undo a wrong tap, and the
 # Shopping List Catalog integration has already logged the purchase when the item was checked.
