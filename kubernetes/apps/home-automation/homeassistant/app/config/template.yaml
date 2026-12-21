@@ -96,12 +96,14 @@
         entries: "{{ output.entries }}"
         closest_end_time: "{{ output.closest_end_time }}"
 # Washer program tracking. Cycle start/end comes from the Zigbee plug, the ground truth; the
-# washer itself (LocalThings, local CoAP, since 2026-12-13) only adds temperature and drying.
+# washer itself (LocalThings, local CoAP, since 2026-12-13) adds program code, temperature and
+# drying. The program is named <program>_<temp>[_dry], e.g. cotton_30, cotton_60_dry, wool_40;
+# unknown codes show as program_<code>. Known codes (2026-12-21): 1b cotton, 22 wool.
 # All logic lives in the action's variables so every entity reads the pre-update state.
-# Measured profiles: sensitive 30 ~1h26/0.3 kWh, wash 30 ~3h20/0.6 kWh, drying adds ~0.8 kWh.
-# Heat energy in the first 40 min tells dry programs apart when the washer gives no temperature:
-# wash 30 + dry ~0.25 kWh (2026-10-31), eco 40-60 + dry 0.07 kWh (2026-11-07), 60 + dry not seen
-# yet (assumed >= 0.5). Eco 40-60 and 60 are used interchangeably, so both count as wash_60_dry.
+# Without a code (washer offline) the program falls back to guessing from the plug: wool ~1h26/
+# 0.3 kWh, cotton 30 ~1h10-3h20/0.4-0.6 kWh, drying adds ~0.8 kWh. Heat energy in the first 40 min
+# tells dry programs apart: cotton 30 + dry ~0.25 kWh (2026-10-31), eco 40-60 + dry 0.07 kWh
+# (2026-11-07), 60 + dry assumed >= 0.5.
 - trigger:
     - trigger: numeric_state
       id: power_on
@@ -122,6 +124,7 @@
     - trigger: state
       id: washer
       entity_id:
+        - select.bathroom_samsung_washer_da_wm_tp2_20_common_cycle
         - select.bathroom_samsung_washer_da_wm_tp2_20_common_wash_temperature
         - sensor.bathroom_samsung_washer_da_wm_tp2_20_common_progress
         - sensor.bathroom_samsung_washer_da_wm_tp2_20_common_machine_state
@@ -136,11 +139,16 @@
         cycle: sensor.washer_cycle
         was_running: "{{ is_state(cycle, 'running') }}"
         energy_now: "{{ states('sensor.plug_washer_energy') | float(none) }}"
-        # The temperature select shows the dial's default (40) while idle, so it only counts
-        # while the washer reports a cycle
-        washer_running: "{{ is_state('sensor.bathroom_samsung_washer_da_wm_tp2_20_common_machine_state', ['active', 'pause']) }}"
+        # The program and temperature selects show the dial's defaults (1c, 40) while idle and
+        # fall back to them ~10 s after progress reaches finish, before machine_state goes idle,
+        # so they only count while a cycle runs and has not finished
+        washer_running: >-
+          {{ is_state('sensor.bathroom_samsung_washer_da_wm_tp2_20_common_machine_state', ['active', 'pause'])
+             and not is_state('sensor.bathroom_samsung_washer_da_wm_tp2_20_common_progress', ['finish', 'idle']) }}
         temp_now: "{{ states('select.bathroom_samsung_washer_da_wm_tp2_20_common_wash_temperature') }}"
         temp_valid: "{{ washer_running and temp_now not in ['none', 'unknown', 'unavailable'] }}"
+        code_now: "{{ states('select.bathroom_samsung_washer_da_wm_tp2_20_common_cycle') }}"
+        code_valid: "{{ washer_running and code_now not in ['none', 'unknown', 'unavailable'] }}"
         starting: "{{ trigger.id == 'power_on' and not was_running }}"
         ending: "{{ trigger.id == 'power_off' and was_running }}"
         started: >-
@@ -155,6 +163,10 @@
           {% if (starting or was_running) and temp_valid %}{{ temp_now }}
           {% elif starting %}{{ none }}
           {% else %}{{ state_attr(cycle, 'temperature') }}{% endif %}
+        program_code: >-
+          {% if (starting or was_running) and code_valid %}{{ code_now }}
+          {% elif starting %}{{ none }}
+          {% else %}{{ state_attr(cycle, 'program_code') }}{% endif %}
         dried: >-
           {% if starting %}{{ false }}
           {% elif was_running and is_state('sensor.bathroom_samsung_washer_da_wm_tp2_20_common_progress', ['drying', 'aidrying']) %}{{ true }}
@@ -163,16 +175,32 @@
           {{ ((now() - as_datetime(started)).total_seconds() / 60) | round(0) if ending and started else none }}
         energy_kwh: >-
           {{ (energy_now - start_energy) | round(2) if ending and energy_now is not none and start_energy is not none else none }}
+        # Codes and temperatures may come back as numbers, hence the string filters
         program: >-
+          {% set is_dry = dried or (energy_kwh is not none and energy_kwh >= 0.9) %}
+          {% set names = {'1b': 'cotton', '22': 'wool'} %}
           {% if not ending %}
           {% elif duration_min is none or duration_min < 20 %}ignored
-          {% elif dried or (energy_kwh is not none and energy_kwh >= 0.9) %}
-            {% if temperature | string == '60' %}wash_60_dry
-            {% elif temperature | string == '30' %}wash_30_dry
-            {% elif temperature is none and heat_energy is not none %}{{ 'wash_60_dry' if heat_energy >= 0.5 or heat_energy < 0.15 else 'wash_30_dry' }}
-            {% else %}other_dry{% endif %}
-          {% elif duration_min < 150 %}sensitive_30
-          {% else %}wash_30{% endif %}
+          {% elif program_code is not none %}
+            {%- set code = program_code | string %}
+            {{- names.get(code, 'program_' ~ code) }}{{ '_' ~ temperature if temperature is not none }}{{ '_dry' if is_dry }}
+          {% elif is_dry %}
+            {% if temperature | string == '60' %}cotton_60_dry
+            {% elif temperature | string == '30' %}cotton_30_dry
+            {% elif temperature is none and heat_energy is not none %}{{ 'cotton_60_dry' if heat_energy >= 0.5 or heat_energy < 0.15 else 'cotton_30_dry' }}
+            {% else %}unknown_dry{% endif %}
+          {% elif duration_min < 150 %}wool
+          {% else %}cotton_30{% endif %}
+        # The "last ..." sensors below: wool at any temperature, cotton 30, cotton 30 + dry, and any
+        # program drying at 40 or more (cotton 40/60, eco)
+        bucket: >-
+          {% set p = program | string %}
+          {% if not ending %}
+          {% elif p.startswith('wool') %}sensitive_30
+          {% elif p == 'cotton_30' %}wash_30
+          {% elif p == 'cotton_30_dry' %}wash_30_dry
+          {% elif p.endswith('_dry') and (temperature | int(0) >= 40 or p == 'cotton_60_dry') %}wash_60_dry
+          {% endif %}
   sensor:
     - name: Washer cycle
       unique_id: washer_cycle
@@ -185,6 +213,7 @@
         start_energy: "{{ start_energy }}"
         heat_energy: "{{ heat_energy }}"
         temperature: "{{ temperature }}"
+        program_code: "{{ program_code }}"
         dried: "{{ dried }}"
         last_program: "{{ program if ending else state_attr(cycle, 'last_program') }}"
         last_end: "{{ now().isoformat() if ending else state_attr(cycle, 'last_end') }}"
@@ -198,48 +227,48 @@
       device_class: timestamp
       icon: mdi:feather
       state: >-
-        {% if program == 'sensitive_30' %}{{ now().isoformat() }}
+        {% if bucket == 'sensitive_30' %}{{ now().isoformat() }}
         {% elif this.state not in ['unknown', 'unavailable'] %}{{ this.state }}
         {% else %}2026-11-02T11:15:00+01:00{% endif %}
       attributes:
-        duration_min: "{{ duration_min if program == 'sensitive_30' else this.attributes.get('duration_min', 86) }}"
-        energy_kwh: "{{ energy_kwh if program == 'sensitive_30' else this.attributes.get('energy_kwh', 0.32) }}"
+        duration_min: "{{ duration_min if bucket == 'sensitive_30' else this.attributes.get('duration_min', 86) }}"
+        energy_kwh: "{{ energy_kwh if bucket == 'sensitive_30' else this.attributes.get('energy_kwh', 0.32) }}"
     - name: Washer last wash 30
       unique_id: washer_last_wash_30
       default_entity_id: sensor.washer_last_wash_30
       device_class: timestamp
       icon: mdi:washing-machine
       state: >-
-        {% if program == 'wash_30' %}{{ now().isoformat() }}
+        {% if bucket == 'wash_30' %}{{ now().isoformat() }}
         {% elif this.state not in ['unknown', 'unavailable'] %}{{ this.state }}
         {% else %}2026-11-02T14:38:00+01:00{% endif %}
       attributes:
-        duration_min: "{{ duration_min if program == 'wash_30' else this.attributes.get('duration_min', 201) }}"
-        energy_kwh: "{{ energy_kwh if program == 'wash_30' else this.attributes.get('energy_kwh', 0.63) }}"
+        duration_min: "{{ duration_min if bucket == 'wash_30' else this.attributes.get('duration_min', 201) }}"
+        energy_kwh: "{{ energy_kwh if bucket == 'wash_30' else this.attributes.get('energy_kwh', 0.63) }}"
     - name: Washer last wash 30 dry
       unique_id: washer_last_wash_30_dry
       default_entity_id: sensor.washer_last_wash_30_dry
       device_class: timestamp
       icon: mdi:tumble-dryer
       state: >-
-        {% if program == 'wash_30_dry' %}{{ now().isoformat() }}
+        {% if bucket == 'wash_30_dry' %}{{ now().isoformat() }}
         {% elif this.state not in ['unknown', 'unavailable'] %}{{ this.state }}
         {% else %}2026-10-31T14:03:00+01:00{% endif %}
       attributes:
-        duration_min: "{{ duration_min if program == 'wash_30_dry' else this.attributes.get('duration_min', 222) }}"
-        energy_kwh: "{{ energy_kwh if program == 'wash_30_dry' else this.attributes.get('energy_kwh', 1.18) }}"
+        duration_min: "{{ duration_min if bucket == 'wash_30_dry' else this.attributes.get('duration_min', 222) }}"
+        energy_kwh: "{{ energy_kwh if bucket == 'wash_30_dry' else this.attributes.get('energy_kwh', 1.18) }}"
     - name: Washer last wash 60 or eco dry
       unique_id: washer_last_wash_60_dry
       default_entity_id: sensor.washer_last_wash_60_dry
       device_class: timestamp
       icon: mdi:thermometer-high
       state: >-
-        {% if program == 'wash_60_dry' %}{{ now().isoformat() }}
+        {% if bucket == 'wash_60_dry' %}{{ now().isoformat() }}
         {% elif this.state not in ['unknown', 'unavailable'] %}{{ this.state }}
         {% else %}{{ none }}{% endif %}
       attributes:
-        duration_min: "{{ duration_min if program == 'wash_60_dry' else this.attributes.get('duration_min') }}"
-        energy_kwh: "{{ energy_kwh if program == 'wash_60_dry' else this.attributes.get('energy_kwh') }}"
+        duration_min: "{{ duration_min if bucket == 'wash_60_dry' else this.attributes.get('duration_min') }}"
+        energy_kwh: "{{ energy_kwh if bucket == 'wash_60_dry' else this.attributes.get('energy_kwh') }}"
 # Presence for automations: on while either person is home. Persons only, so household devices
 # on the network (PCs, APs, displays) never count as someone being home.
 - binary_sensor:

@@ -24,12 +24,9 @@
       data:
         title: Laundry done
         message: >-
-          {% set names = {'sensitive_30': 'Sensitive 30', 'wash_30': 'Wash 30',
-             'wash_30_dry': 'Wash 30 + dry', 'wash_60_dry': '60 / eco + dry',
-             'other_dry': 'Other + dry'} %}
-          {% set p = state_attr('sensor.washer_cycle', 'last_program') %}
+          {% set p = state_attr('sensor.washer_cycle', 'last_program') | string %}
           {% set m = state_attr('sensor.washer_cycle', 'last_duration_min') | int(0) %}
-          {{ names.get(p, p) }} finished after {{ m // 60 }}h {{ '%02d' | format(m % 60) }}m,
+          {{ (p | replace('_dry', ' + dry') | replace('_', ' ')) | capitalize }} finished after {{ m // 60 }}h {{ '%02d' | format(m % 60) }}m,
           {{ state_attr('sensor.washer_cycle', 'last_energy_kwh') }} kWh
 
 # Washer's own state rather than the plug: "finish" arrives ~3 min before sensor.washer_cycle
