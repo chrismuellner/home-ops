@@ -3,7 +3,7 @@ min_version = "2026.11.3"
 [tools]
 # pre-commit hooks (.lefthook.toml)
 lefthook = "2.3.3"
-just = "1.60.0"
+just = "1.59.0"
 yamlfmt = "0.21.0"
 # justfiles
 flux2 = "2.10.2"
