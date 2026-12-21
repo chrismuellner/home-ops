@@ -23,6 +23,13 @@ spec:
         - ports:
             - port: "8123"
               protocol: TCP
+    # Sonos event callbacks through the homeassistant-sonos load balancer
+    - fromCIDR:
+        - 192.168.1.151/32
+      toPorts:
+        - ports:
+            - port: "1400"
+              protocol: TCP
     # Kubelet probes
     - fromEntities:
         - host

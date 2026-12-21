@@ -19,10 +19,12 @@ template: !include template.yaml
 python_script:
 
 # The pod network can't see the speaker's discovery broadcasts, so the speaker is set by its IP.
-# Needs the UniFi allow rule DMZ -> 192.168.1.151 TCP 1400. Without a callback route back to HA,
-# the integration polls the speaker instead of getting push events.
+# Needs UniFi allow rules DMZ -> 192.168.1.151 TCP 1400 (control) and 192.168.1.151 ->
+# 192.168.10.112 TCP 1400 (event callbacks to the homeassistant-sonos load balancer); without
+# the callbacks the integration falls back to polling and raises a repair.
 sonos:
   media_player:
+    advertise_addr: 192.168.10.112
     hosts:
       - 192.168.1.151
 

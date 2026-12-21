@@ -35,9 +35,25 @@ spec:
 
     service:
       main:
+        # Keeps the service name homeassistant (homepage widget URL) now that there are two
+        forceRename: homeassistant
+        primary: true
+        controller: main
         ports:
           http:
             port: 8123
+      # Sonos event callbacks: the speaker pushes state changes to HA's event listener on
+      # 1400, so it needs a LAN address (sonos advertise_addr in configuration.yaml). Local
+      # keeps the speaker's source IP for the network policy.
+      sonos:
+        controller: main
+        type: LoadBalancer
+        externalTrafficPolicy: Local
+        annotations:
+          lbipam.cilium.io/ips: 192.168.10.112
+        ports:
+          sonos:
+            port: 1400
 
     route:
       main:
@@ -60,6 +76,11 @@ spec:
             namespace: network
           - name: envoy-external
             namespace: network
+        # Explicit since the second (sonos) service stops the chart from picking one
+        rules:
+          - backendRefs:
+              - identifier: main
+                port: 8123
 
     persistence:
       configuration-file:
