@@ -34,16 +34,19 @@
 
 # Washer's own state rather than the plug: "finish" arrives ~3 min before sensor.washer_cycle
 # goes idle. The 30 s hold rides out the finish/spin/finish flap seen on 2026-12-14, and not_from
-# keeps a restart (unavailable -> finish) from re-firing. LocalThings has no door signal yet, so
-# the blinking runs at most 30 min. input_boolean.laundry_alert is on for the whole alert;
-# switching it off on the dashboard ends the wait or the blinking within one 2 s blink.
+# keeps a restart (unavailable -> finish) from re-firing. The washer has no door signal: the plug's
+# ~2.5 min tail after finish is a fixed timer (2026-12-21: it outlasted the door being opened).
+# input_boolean.laundry_alert is on for the whole alert. Switching it off (dashboard tile, or the
+# bathroom light automation below) ends the wait or the blinking within one 2 s blink.
+# The light only blinks while someone is home: when everyone leaves it is put back and the alert
+# waits again; whoever comes home gets a fresh 30 min. The alert gives up 12 h after the wash.
 # Single mode: a wash takes over an hour, so a second finish can only land while this run waits
 # for someone to come home, and ignoring it changes nothing.
 - id: washer_laundry_done_blink
   alias: "Washer: blink speaker light when laundry is done"
   description: >-
-    Blink the speaker light blue for 30 min when a wash finishes, once someone is home, then
-    put the light back the way it was. Switching off the Laundry alert toggle stops it.
+    Blink the speaker light blue for 30 min when a wash finishes, only while someone is home,
+    then put the light back the way it was. Switching off the Laundry alert toggle stops it.
   mode: single
   max_exceeded: silent
   triggers:
@@ -58,61 +61,144 @@
     - action: input_boolean.turn_on
       target:
         entity_id: input_boolean.laundry_alert
-    # Passes at once if someone is home; gives up on laundry nobody came home to within 12 h
-    - wait_template: >-
-        {{ is_state('binary_sensor.anyone_home', 'on')
-           or is_state('input_boolean.laundry_alert', 'off') }}
-      timeout: "12:00:00"
-    - if:
-        - condition: or
-          conditions:
-            - condition: state
-              entity_id: input_boolean.laundry_alert
-              state: "off"
-            - "{{ not wait.completed }}"
-      then:
-        - action: input_boolean.turn_off
-          target:
-            entity_id: input_boolean.laundry_alert
-        - stop: Alert dismissed or nobody came home
-    - action: scene.create
-      data:
-        scene_id: speaker_before_laundry_blink
-        snapshot_entities:
-          - light.light_speaker
-    # 900 blinks of 2 s = 30 min
+    - variables:
+        give_up_at: "{{ (now() + timedelta(hours=12)).isoformat() }}"
     - repeat:
-        while:
+        until:
           - condition: state
             entity_id: input_boolean.laundry_alert
-            state: "on"
-          - "{{ repeat.index <= 900 }}"
+            state: "off"
         sequence:
-          - action: light.turn_on
-            target:
-              entity_id: light.light_speaker
-            data:
-              rgb_color:
-                - 0
-                - 0
-                - 255
-              brightness: 255
-              transition: 0
+          # Passes at once if someone is home
+          - wait_template: >-
+              {{ is_state('binary_sensor.anyone_home', 'on')
+                 or is_state('input_boolean.laundry_alert', 'off') }}
+            timeout: "{{ [0, (as_datetime(give_up_at) - now()).total_seconds()] | max }}"
+          - if:
+              - condition: or
+                conditions:
+                  - condition: state
+                    entity_id: input_boolean.laundry_alert
+                    state: "off"
+                  - "{{ not wait.completed }}"
+            then:
+              - action: input_boolean.turn_off
+                target:
+                  entity_id: input_boolean.laundry_alert
+              - stop: Alert dismissed or nobody came home
+          # Lets the away automation put the lights back first when someone has just come home,
+          # so the snapshot holds the restored light rather than the dark one
           - delay:
-              seconds: 1
-          - action: light.turn_off
-            target:
-              entity_id: light.light_speaker
+              seconds: 3
+          - action: scene.create
             data:
-              transition: 0
-          - delay:
-              seconds: 1
-    - action: scene.turn_on
-      target:
-        entity_id: scene.speaker_before_laundry_blink
+              scene_id: speaker_before_laundry_blink
+              snapshot_entities:
+                - light.light_speaker
+          # 900 blinks of 2 s = 30 min
+          - repeat:
+              while:
+                - condition: state
+                  entity_id: input_boolean.laundry_alert
+                  state: "on"
+                - condition: state
+                  entity_id: binary_sensor.anyone_home
+                  state: "on"
+                - "{{ repeat.index <= 900 }}"
+              sequence:
+                - action: light.turn_on
+                  target:
+                    entity_id: light.light_speaker
+                  data:
+                    rgb_color:
+                      - 0
+                      - 0
+                      - 255
+                    brightness: 255
+                    transition: 0
+                - delay:
+                    seconds: 1
+                - action: light.turn_off
+                  target:
+                    entity_id: light.light_speaker
+                  data:
+                    transition: 0
+                - delay:
+                    seconds: 1
+          - action: scene.turn_on
+            target:
+              entity_id: scene.speaker_before_laundry_blink
+          # Still home and not dismissed: the 30 min ran out, so the alert is done. Otherwise
+          # everyone left, and the outer loop waits for someone to come back.
+          - if:
+              - condition: state
+                entity_id: binary_sensor.anyone_home
+                state: "on"
+            then:
+              - action: input_boolean.turn_off
+                target:
+                  entity_id: input_boolean.laundry_alert
+
+# Whoever switches on the bathroom light is at the washer: end the laundry alert. The bulb sits
+# behind a wall switch, so switching it on shows up as unavailable -> on.
+- id: washer_laundry_alert_bathroom_light
+  alias: "Washer: bathroom light ends laundry alert"
+  description: Switch off the Laundry alert when the bathroom light is turned on
+  mode: single
+  max_exceeded: silent
+  triggers:
+    - trigger: state
+      entity_id: light.light_bathroom
+      to: "on"
+      not_from: unknown
+  conditions:
+    - condition: state
+      entity_id: input_boolean.laundry_alert
+      state: "on"
+  actions:
     - action: input_boolean.turn_off
       target:
         entity_id: input_boolean.laundry_alert
+
+# Lights off once nobody has been home for 5 min, and back on when someone returns. Only lights
+# that were on are saved, so coming home restores how they were left and turns nothing else on.
+# The saved state lives in a transient scene and in this run's wait, so a Home Assistant restart
+# while away loses it and nothing comes back on. not_from skips the unavailable -> off of a restart.
+- id: away_lights_off
+  alias: "Away: lights off when nobody is home"
+  description: >-
+    Turn off all lights 5 min after everyone has left and restore the ones that were on when
+    someone comes home
+  mode: single
+  max_exceeded: silent
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.anyone_home
+      to: "off"
+      not_from:
+        - unavailable
+        - unknown
+      for: "00:05:00"
+  actions:
+    - variables:
+        lights_on: >-
+          {{ expand('light.all_lights') | selectattr('state', 'eq', 'on')
+             | map(attribute='entity_id') | list }}
+    - if:
+        - "{{ lights_on | count == 0 }}"
+      then:
+        - stop: No lights were on
+    - action: scene.create
+      data:
+        scene_id: lights_before_away
+        snapshot_entities: "{{ lights_on }}"
+    - action: light.turn_off
+      target:
+        entity_id: "{{ lights_on }}"
+    - wait_template: "{{ is_state('binary_sensor.anyone_home', 'on') }}"
+    - action: scene.turn_on
+      target:
+        entity_id: scene.lights_before_away
 
 # The todo state is the number of open items, so it changes on every check-off or add; restart
 # mode pushes the clear back on each change. The delay leaves time to undo a wrong tap, and the
