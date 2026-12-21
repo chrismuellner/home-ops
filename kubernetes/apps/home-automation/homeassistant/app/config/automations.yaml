@@ -167,8 +167,8 @@
 - id: away_lights_off
   alias: "Away: lights off when nobody is home"
   description: >-
-    Turn off all lights 5 min after everyone has left and restore the ones that were on when
-    someone comes home
+    Pause the Sonos and turn off all lights 5 min after everyone has left, and restore the
+    lights that were on when someone comes home
   mode: single
   max_exceeded: silent
   triggers:
@@ -180,6 +180,17 @@
         - unknown
       for: "00:05:00"
   actions:
+    # Only players that are playing: pausing an idle Sonos raises an error
+    - variables:
+        players_playing: >-
+          {{ integration_entities('sonos') | select('match', 'media_player\\.')
+             | select('is_state', 'playing') | list }}
+    - if:
+        - "{{ players_playing | count > 0 }}"
+      then:
+        - action: media_player.media_pause
+          target:
+            entity_id: "{{ players_playing }}"
     - variables:
         lights_on: >-
           {{ expand('light.all_lights') | selectattr('state', 'eq', 'on')

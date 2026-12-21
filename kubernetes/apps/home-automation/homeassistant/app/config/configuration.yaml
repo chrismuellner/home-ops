@@ -18,6 +18,14 @@ template: !include template.yaml
 
 python_script:
 
+# The pod network can't see the speaker's discovery broadcasts, so the speaker is set by its IP.
+# Needs the UniFi allow rule DMZ -> 192.168.1.151 TCP 1400. Without a callback route back to HA,
+# the integration polls the speaker instead of getting push events.
+sonos:
+  media_player:
+    hosts:
+      - 192.168.1.151
+
 # On while the laundry-done alert waits for someone to come home or blinks the speaker light;
 # switching it off from the dashboard ends the alert. initial: a restart kills the alert run, so
 # the toggle must not come back on without one.
