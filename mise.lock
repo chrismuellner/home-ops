@@ -76,14 +76,14 @@ url_api = "https://api.github.com/repos/getsops/sops/releases/assets/486808201"
 provenance = "cosign"
 
 [[tools.talosctl]]
-version = "1.14.9"
+version = "1.15.0"
 backend = "aqua:siderolabs/talos"
-specifiers = ["1.14.9"]
+specifiers = ["1.15.0"]
 
 [tools.talosctl."platforms.linux-x64"]
-checksum = "sha256:08a909d44f01b9e808734cef4d06c8968b98c4518af2a26f98bcbd21c7e112f8"
-url = "https://github.com/siderolabs/talos/releases/download/v1.14.9/talosctl-linux-amd64"
-url_api = "https://api.github.com/repos/siderolabs/talos/releases/assets/921321059"
+checksum = "sha256:609de34d0484df86edd70c75b6718e5de7260f11ca7b55cd68bc629d8fccd8da"
+url = "https://github.com/siderolabs/talos/releases/download/v1.15.0/talosctl-linux-amd64"
+url_api = "https://api.github.com/repos/siderolabs/talos/releases/assets/927952055"
 provenance = "cosign"
 
 [[tools.yamlfmt]]
