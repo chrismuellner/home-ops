@@ -1,3 +1,4 @@
+---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -12,4 +13,4 @@ spec:
   storageClassName: host-zfs
   resources:
     requests:
-      storage: 50Gi
+      storage: 100Gi
