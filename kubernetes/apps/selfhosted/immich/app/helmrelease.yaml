@@ -26,7 +26,7 @@ spec:
           main:
             image:
               repository: ghcr.io/immich-app/immich-server
-              tag: v3.4.3
+              tag: v4.0.1
             env:
               IMMICH_MEDIA_LOCATION: &mediaLocation /usr/src/app/upload
               DB_DATABASE_NAME: &databaseName "immich"
@@ -66,7 +66,7 @@ spec:
           main:
             image:
               repository: ghcr.io/immich-app/immich-machine-learning
-              tag: v3.4.3
+              tag: v4.0.1
             env:
               MPLCONFIGDIR: "/cache/matplotlib"
               IMMICH_MEDIA_LOCATION: *mediaLocation
@@ -138,7 +138,7 @@ spec:
                 cpu: 100m
                 memory: 500Mi
               limits:
-                memory: 800Mi
+                memory: 2Gi
 
             securityContext:
               allowPrivilegeEscalation: false
@@ -227,9 +227,28 @@ spec:
       cache:
         type: emptyDir
         advancedMounts:
+          server:
+            main:
+              - path: /cache
+
+      ml-cache:
+        type: persistentVolumeClaim
+        existingClaim: immich-machine-learning-cache
+        advancedMounts:
           machine-learning:
             main:
               - path: /cache
+
+      # 128Mi as in the Immich compose file (default is 64Mi); counts towards the
+      # database memory limit
+      shm:
+        type: emptyDir
+        medium: Memory
+        sizeLimit: 128Mi
+        advancedMounts:
+          database:
+            app:
+              - path: /dev/shm
 
       tmpfs:
         type: emptyDir
