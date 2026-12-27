@@ -19,6 +19,8 @@ spec:
         !(status.phase in ['Resolving', 'Restoring'])
   maintenance:
     windows:
-      - start: "0 2 * * 0" # Sunday 02:00
-        duration: "4h"
+      # One hour after the Talos window: a new Kubernetes minor needs the new
+      # Talos release first, and tuppr does not order the two upgrades.
+      - start: "0 3 * * 0" # Sunday 03:00
+        duration: "3h"
         timezone: "UTC"
