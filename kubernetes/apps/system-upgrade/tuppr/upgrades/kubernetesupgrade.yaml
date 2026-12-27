@@ -20,7 +20,8 @@ spec:
   maintenance:
     windows:
       # One hour after the Talos window: a new Kubernetes minor needs the new
-      # Talos release first, and tuppr does not order the two upgrades.
+      # Talos release first. tuppr only waits for a pending or running Talos
+      # upgrade, so with a shared window either one can start first.
       - start: "0 3 * * 0" # Sunday 03:00
         duration: "3h"
         timezone: "UTC"
