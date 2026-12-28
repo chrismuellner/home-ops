@@ -17,7 +17,7 @@ kubectl = "1.38.0"
 sops = "3.13.3"
 
 [settings]
-lockfile_platforms = ["linux-x64"]
+lockfile_platforms = ["linux-x64", "macos-arm64"]
 
 [hooks]
 postinstall = "lefthook install"
