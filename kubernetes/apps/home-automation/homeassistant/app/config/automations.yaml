@@ -137,10 +137,14 @@
                   entity_id: input_boolean.laundry_alert
 
 # Whoever switches on the bathroom light is at the washer: end the laundry alert. The bulb sits
-# behind a wall switch, so switching it on shows up as unavailable -> on.
+# behind a wall switch, and Zigbee2MQTT needs about 10 min to notice that it lost power. Until then
+# it stays "on" here, so a quick off/on is no state change. The device_announce event is sent every
+# time a bulb gets power, so it catches that too.
 - id: washer_laundry_alert_bathroom_light
   alias: "Washer: bathroom light ends laundry alert"
-  description: Switch off the Laundry alert when the bathroom light is turned on
+  description: >-
+    Switch off the Laundry alert when the bathroom light is switched on, also after a quick off/on
+    at the wall switch
   mode: single
   max_exceeded: silent
   triggers:
@@ -148,6 +152,10 @@
       entity_id: light.light_bathroom
       to: "on"
       not_from: unknown
+    - trigger: mqtt
+      topic: zigbee2mqtt/bridge/event
+      value_template: "{{ value_json.type ~ ':' ~ value_json.data.friendly_name }}"
+      payload: device_announce:light-bathroom
   conditions:
     - condition: state
       entity_id: input_boolean.laundry_alert
