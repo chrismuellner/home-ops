@@ -9,11 +9,12 @@ spec:
     - name: external-dns.rules
       rules:
         # Covers both instances (cloudflare and unifi); the job label tells them apart
+        # Router firmware updates take the UniFi API down for about ten minutes, so wait longer than that
         - alert: ExternalDNSStale
           expr: |-
             time() - external_dns_controller_last_sync_timestamp_seconds > 300
-          for: 5m
+          for: 15m
           labels:
             severity: critical
           annotations:
-            summary: ExternalDNS ({{ $labels.job }}) has not synced successfully in the last five minutes.
+            summary: ExternalDNS ({{ $labels.job }}) has not synced successfully for about 20 minutes.
